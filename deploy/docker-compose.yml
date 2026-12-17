@@ -1,0 +1,9 @@
+services:
+  launchpad:
+    image: YOUR_DOCKERHUB_USER/launchpad:latest
+    restart: unless-stopped
+    ports:
+      - "80:3000"
+    env_file: launchpad.env
+    environment:
+      MANIFESTS_REPO: manifests-repo
