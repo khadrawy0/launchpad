@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: launchpad
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: launchpad
+  template:
+    metadata:
+      labels:
+        app: launchpad
+    spec:
+      containers:
+        - name: launchpad
+          # CI replaces this line with the new tag on every push
+          image: DOCKERHUB_USER/launchpad:latest
+          ports:
+            - containerPort: 3000
+          env:
+            - name: BASE_DOMAIN
+              value: 54.194.110.48.nip.io
+            - name: MANIFESTS_REPO
+              value: manifests-repo
+          # ACCESS_CODE, GITHUB_TOKEN, GITHUB_OWNER, DOCKERHUB_USERNAME and
+          # DOCKERHUB_TOKEN come from a Secret created on the server (see README)
+          envFrom:
+            - secretRef:
+                name: launchpad-secrets
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 3000
+            periodSeconds: 10
+          resources:
+            requests:
+              memory: "64Mi"
+            limits:
+              memory: "384Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: launchpad
+spec:
+  selector:
+    app: launchpad
+  ports:
+    - port: 80
+      targetPort: 3000
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: launchpad
+spec:
+  rules:
+    - host: launchpad.54.194.110.48.nip.io
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: launchpad
+                port:
+                  number: 80
