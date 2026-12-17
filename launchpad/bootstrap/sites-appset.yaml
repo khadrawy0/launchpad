@@ -12,7 +12,7 @@ spec:
   goTemplateOptions: ["missingkey=error"]
   generators:
     - git:
-        repoURL: https://github.com/YOUR_GITHUB_USER/manifests-repo.git
+        repoURL: https://github.com/khadrawy0/manifests-repo.git
         revision: HEAD
         directories:
           - path: sites/*
