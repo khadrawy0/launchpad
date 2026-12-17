@@ -1,0 +1,36 @@
+# Apply ONCE on the server:  kubectl apply -f sites-appset.yaml
+# It tells ArgoCD: "for every folder under sites/ in manifests-repo, create
+# an Application and deploy it into its own namespace". Launchpad adds the folders.
+# Replace YOUR_GITHUB_USER with your GitHub username.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: sites
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: https://github.com/khadrawy0/manifests-repo.git
+        revision: HEAD
+        directories:
+          - path: sites/*
+  template:
+    metadata:
+      name: '{{.path.basename}}'
+    spec:
+      project: default
+      source:
+        repoURL: https://github.com/YOUR_GITHUB_USER/manifests-repo.git
+        targetRevision: HEAD
+        path: '{{.path.path}}'
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: '{{.path.basename}}'
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true

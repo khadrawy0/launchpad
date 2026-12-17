@@ -1,0 +1,53 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: __SITE__
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: __SITE__
+  template:
+    metadata:
+      labels:
+        app: __SITE__
+    spec:
+      containers:
+        - name: web
+          # CI replaces this line with the new tag on every push
+          image: __DH_USER__/__SITE__:latest
+          ports:
+            - containerPort: __PORT__
+          resources:
+            requests:
+              memory: "64Mi"
+            limits:
+              memory: "__MEM_LIMIT__"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: __SITE__
+spec:
+  selector:
+    app: __SITE__
+  ports:
+    - port: 80
+      targetPort: __PORT__
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: __SITE__
+spec:
+  rules:
+    - host: __HOST__
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: __SITE__
+                port:
+                  number: 80
