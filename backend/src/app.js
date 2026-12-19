@@ -10,7 +10,7 @@ import { deploySite } from './deploy.js';
 
 const wrap = (fn) => (req, res, next) => fn(req, res, next).catch(next);
 
-export function createApp({ config, gh, git, isLive }) {
+export function createApp({ config, gh, git, isLive, maxFailures = 5, lockoutMs = 15 * 60 * 1000 }) {
   const app = express();
   app.disable('x-powered-by');
 
@@ -19,15 +19,28 @@ export function createApp({ config, gh, git, isLive }) {
     res.json({ baseDomain: config.baseDomain, ready: missingConfig(config).length === 0 })
   );
 
+  // After too many wrong codes from one address, refuse everything from it for a while.
+  const failures = new Map();
+
   function requireCode(req, res, next) {
     if (missingConfig(config).length > 0) {
       return res.status(503).json({ error: 'Launchpad is not configured yet. Set its environment variables.' });
     }
+    const now = Date.now();
+    const record = failures.get(req.ip);
+    if (record && record.resetAt > now && record.count >= maxFailures) {
+      return res.status(429).json({ error: 'Too many wrong codes. Try again in a few minutes.' });
+    }
     const given = Buffer.from(String(req.get('x-access-code') || ''));
     const wanted = Buffer.from(config.accessCode);
     if (given.length !== wanted.length || !timingSafeEqual(given, wanted)) {
+      const current = record && record.resetAt > now ? record : { count: 0, resetAt: now + lockoutMs };
+      current.count += 1;
+      failures.set(req.ip, current);
+      for (const [ip, r] of failures) if (r.resetAt <= now) failures.delete(ip);
       return res.status(401).json({ error: 'Wrong access code.' });
     }
+    failures.delete(req.ip);
     next();
   }
 

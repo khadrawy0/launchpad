@@ -32,6 +32,7 @@ button.link { margin-top: 16px; background: none; border: 0; padding: 0; color: 
 .sites { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
 .sites a { font-weight: 600; color: var(--ink); }
 
+.warnings { margin: 0 0 12px; padding: 10px 12px 10px 28px; background: #fff6e0; border: 1.5px solid #e8c777; border-radius: 8px; color: #6b4b00; font-size: 0.875rem; display: grid; gap: 4px; }
 .steps { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 12px; }
 .steps li { display: flex; align-items: center; gap: 10px; }
 .mark { width: 14px; height: 14px; flex: none; border-radius: 50%; border: 2px solid var(--line); }

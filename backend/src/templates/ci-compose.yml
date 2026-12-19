@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+
+env:
+  SITE: __SITE__
+  COMPOSE_FILE_NAME: __COMPOSE_FILE__
+  BUILD_SERVICES: "__BUILD_SERVICES__"
+  PUBLIC_SERVICE: __PUBLIC_SERVICE__
+  PUBLIC_PORT: __PUBLIC_PORT__
+  DH_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+
+jobs:
+  build-test-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Short commit id
+        run: echo "TAG=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+
+      # Gives every image that we build its published name (user/site-service:tag).
+      - name: Name the images
+        run: |
+          ARGS="-f ${COMPOSE_FILE_NAME}"
+          if [ -n "${BUILD_SERVICES}" ]; then
+            {
+              echo "services:"
+              for s in ${BUILD_SERVICES}; do
+                echo "  $s:"
+                echo "    image: ${DH_USER}/${SITE}-$s:${TAG}"
+              done
+            } > launchpad.override.yml
+            cat launchpad.override.yml
+            ARGS="$ARGS -f launchpad.override.yml"
+          fi
+          echo "COMPOSE_ARGS=$ARGS" >> "$GITHUB_ENV"
+
+      - name: Build and start the whole stack
+        run: docker compose ${COMPOSE_ARGS} up -d --build
+
+      - name: Test (the website answers HTTP)
+        run: |
+          HOSTPORT=$(docker compose ${COMPOSE_ARGS} port "${PUBLIC_SERVICE}" "${PUBLIC_PORT}")
+          URL="http://localhost:${HOSTPORT##*:}/"
+          for i in $(seq 1 60); do
+            if curl -s -o /dev/null "$URL"; then
+              echo "$URL is answering"
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose ${COMPOSE_ARGS} logs
+          exit 1
+
+      - name: Log in to Docker Hub
+        if: env.BUILD_SERVICES != ''
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Push images
+        if: env.BUILD_SERVICES != ''
+        run: docker compose ${COMPOSE_ARGS} push ${BUILD_SERVICES}
+
+      - name: Checkout manifests repo
+        if: env.BUILD_SERVICES != ''
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/__MANIFESTS_REPO__
+          token: ${{ secrets.MANIFESTS_PAT }}
+          path: manifests
+
+      - name: Update image tags (ArgoCD deploys them)
+        if: env.BUILD_SERVICES != ''
+        working-directory: manifests/sites/__SITE__
+        run: |
+          for s in ${BUILD_SERVICES}; do
+            sed -i "s|image: .*|image: ${DH_USER}/${SITE}-${s}:${TAG}|" "${s}.yaml"
+          done
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && exit 0
+          git commit -m "Deploy ${SITE} ${TAG}"
+          for i in 1 2 3; do
+            git push && exit 0
+            git pull --rebase
+          done
+          exit 1

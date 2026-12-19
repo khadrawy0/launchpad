@@ -1,4 +1,5 @@
 import { UserError } from './errors.js';
+import { COMPOSE_FILES } from './compose.js';
 
 const SPA_NGINX = `server {
   listen 80;
@@ -112,6 +113,12 @@ function parseJson(file, label) {
 export function detectProject(files) {
   const get = (path) => files.find((f) => f.path === path);
 
+  // A compose file means several services (for example frontend, backend, database).
+  const composeFile = COMPOSE_FILES.find((n) => get(n));
+  if (composeFile) {
+    return { type: 'compose', composeFile, port: null, memoryLimit: null, ignore: [], dockerfile: null };
+  }
+
   const dockerfile = get('Dockerfile');
   if (dockerfile) {
     const match = dockerfile.data.toString('utf8').match(/^\s*EXPOSE\s+(\d+)/im);
@@ -143,7 +150,68 @@ export function detectProject(files) {
 
   if (get('index.html')) return STATIC;
 
-  throw new UserError(
-    "Couldn't recognise this project. Use Node, Java (Maven), Laravel, a static site with index.html, or add a Dockerfile."
-  );
+  throw new UserError(describeUnknown(files));
+}
+
+const MARKERS = [...COMPOSE_FILES, 'Dockerfile', 'composer.json', 'pom.xml', 'build.gradle', 'build.gradle.kts', 'package.json', 'index.html'];
+
+// Tell the person what the zip contained, so the mistake is easy to spot.
+function describeUnknown(files) {
+  const top = [...new Set(files.map((f) => {
+    const [first, ...rest] = f.path.split('/');
+    return rest.length ? `${first}/` : first;
+  }))];
+  const shown = top.slice(0, 8).join(', ') + (top.length > 8 ? ', ...' : '');
+  const hints = [];
+  if (files.some((f) => /\.html?$/i.test(f.path)) && !files.some((f) => f.path === 'index.html')) {
+    hints.push('Rename your main page to index.html.');
+  }
+  if (files.some((f) => f.path.endsWith('.py'))) hints.push('Python projects need their own Dockerfile.');
+  if (files.some((f) => f.path.endsWith('.php'))) {
+    hints.push('Plain PHP projects need their own Dockerfile (Laravel is detected from composer.json).');
+  }
+  return [
+    `Couldn't recognise this project. The zip contains: ${shown}.`,
+    'Expected index.html, package.json, pom.xml, composer.json (Laravel), docker-compose.yml or a Dockerfile in the main folder.',
+    ...hints,
+  ].join(' ');
+}
+
+// Folders (up to two levels down) that contain a project marker file.
+// When a folder has a compose file, the folders inside it are part of that project.
+function candidateFolders(files) {
+  const found = new Map(); // folder -> has a compose file
+  for (const f of files) {
+    const parts = f.path.split('/');
+    const file = parts.at(-1);
+    if (parts.length >= 2 && parts.length <= 3 && MARKERS.includes(file)) {
+      const dir = parts.slice(0, -1).join('/');
+      found.set(dir, found.get(dir) || COMPOSE_FILES.includes(file));
+    }
+  }
+  const composeDirs = [...found].filter(([, hasCompose]) => hasCompose).map(([dir]) => dir);
+  return [...found.keys()]
+    .filter((dir) => !composeDirs.some((c) => c !== dir && dir.startsWith(`${c}/`)))
+    .sort();
+}
+
+// Like detectProject, but also finds a project that sits inside a sub-folder.
+export function prepareProject(files) {
+  if (files.some((f) => MARKERS.includes(f.path))) {
+    return { project: detectProject(files), files, folder: '' };
+  }
+  const folders = candidateFolders(files);
+  if (folders.length > 1) {
+    throw new UserError(
+      `Found several projects in this zip (${folders.join(', ')}). Zip only the one you want to deploy.`
+    );
+  }
+  if (folders.length === 1) {
+    const prefix = `${folders[0]}/`;
+    const inner = files
+      .filter((f) => f.path.startsWith(prefix))
+      .map((f) => ({ ...f, path: f.path.slice(prefix.length) }));
+    return { project: detectProject(inner), files: inner, folder: folders[0] };
+  }
+  return { project: detectProject(files), files, folder: '' }; // throws the helpful error
 }

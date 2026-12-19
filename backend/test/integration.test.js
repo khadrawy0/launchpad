@@ -131,7 +131,7 @@ test('deploy: runs the steps in order and builds the right files', async () => {
 
   assert.deepEqual(f.calls, ['createRepo', 'setSecret', 'setSecret', 'setSecret', 'commitToRepo', 'pushFiles']);
   assert.deepEqual(result, {
-    name: 'my-shop', type: 'node', port: 3000,
+    name: 'my-shop', type: 'node', port: 3000, folder: '', warnings: [],
     repo: 'https://github.com/alice/my-shop', url: 'http://my-shop.1.2.3.4.nip.io',
   });
   assert.deepEqual(f.state.secrets, {
@@ -190,7 +190,7 @@ before(async () => {
   const f = fakes();
   f.gh.latestRun = async () => ({ status: 'completed', conclusion: 'success', url: 'https://x' });
   f.gh.listDir = async () => [{ name: 'one', type: 'dir' }, { name: 'README.md', type: 'file' }];
-  server = createApp({ config, gh: f.gh, git: f.git, isLive: async (n) => live.has(n) }).listen(0);
+  server = createApp({ config, gh: f.gh, git: f.git, isLive: async (n) => live.has(n), maxFailures: 1000 }).listen(0);
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${server.address().port}`;
 });
@@ -248,4 +248,39 @@ test('api: refuses to work until configured', async () => {
   const res = await fetch(`http://127.0.0.1:${bare.address().port}/api/sites`, { headers: auth });
   assert.equal(res.status, 503);
   bare.close();
+});
+
+test('deploy: uses the project folder and reports it', async () => {
+  const f = fakes();
+  const zip = makeZip({ 'README.md': 'x', 'my-site/index.html': 'x', 'my-site/a.css': 'y' });
+  const result = await deploySite({ name: 'in-folder', zipBuffer: zip }, { config, gh: f.gh, git: f.git });
+  assert.equal(result.folder, 'my-site');
+  const paths = f.state.code.files.map((x) => x.path);
+  assert.ok(paths.includes('index.html') && !paths.includes('README.md'));
+});
+
+test('api: too many wrong codes locks that address out, even for the right code', async () => {
+  const f = fakes();
+  const app = createApp({ config, gh: f.gh, git: f.git, isLive: async () => false, maxFailures: 3 }).listen(0);
+  await new Promise((r) => app.once('listening', r));
+  const url = `http://127.0.0.1:${app.address().port}/api/sites`;
+  f.gh.listDir = async () => [];
+  for (let i = 0; i < 3; i++) assert.equal((await fetch(url, { headers: { 'x-access-code': 'wrong' } })).status, 401);
+  assert.equal((await fetch(url, { headers: { 'x-access-code': 'wrong' } })).status, 429);
+  assert.equal((await fetch(url, { headers: auth })).status, 429);
+  app.close();
+});
+
+test('api: a correct code clears earlier mistakes', async () => {
+  const f = fakes();
+  f.gh.listDir = async () => [];
+  const app = createApp({ config, gh: f.gh, git: f.git, isLive: async () => false, maxFailures: 3 }).listen(0);
+  await new Promise((r) => app.once('listening', r));
+  const url = `http://127.0.0.1:${app.address().port}/api/sites`;
+  for (let round = 0; round < 3; round++) {
+    assert.equal((await fetch(url, { headers: { 'x-access-code': 'wrong' } })).status, 401);
+    assert.equal((await fetch(url, { headers: { 'x-access-code': 'wrong' } })).status, 401);
+    assert.equal((await fetch(url, { headers: auth })).status, 200);
+  }
+  app.close();
 });

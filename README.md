@@ -10,50 +10,35 @@ You get a link.
 Supported: Node (server with `npm start`, Vite, Create React App), Java (Maven),
 Laravel, static sites (index.html), or any project that has its own Dockerfile.
 
-## Where things run
-
-- **Hosting server** (k3s + ArgoCD): runs the uploaded sites.
-- **Launchpad server** (a separate small EC2 with Docker): runs only this app.
-  It talks to GitHub and Docker Hub over the internet and never touches the cluster.
-
 ## One-time setup
 
 1. **GitHub token (classic).** GitHub -> Settings -> Developer settings ->
    Personal access tokens -> Tokens (classic). Scopes: `repo` and `workflow`.
-2. **Push this folder** to a new GitHub repo named exactly `launchpad`, and add
-   two secrets to it: `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`. The first push
-   builds the image and publishes it to Docker Hub as `<you>/launchpad:latest`.
-3. **On the hosting server (k3s)**, tell ArgoCD to deploy every site automatically.
-   Replace `YOUR_GITHUB_USER` in `bootstrap/sites-appset.yaml` and apply it once:
+   Launchpad uses it to create repos, set their secrets and update manifests-repo.
+2. **Push this folder** to a new GitHub repo named exactly `launchpad`.
+3. **Add 3 secrets to that repo** (same as for app-repo): `DOCKERHUB_USERNAME`,
+   `DOCKERHUB_TOKEN`, `MANIFESTS_PAT`. The first push builds and publishes the image.
+4. **manifests-repo:** add the `launchpad/` folder (from `manifests-repo-launchpad/`).
+5. **On the server**, create the secret with the values Launchpad needs:
+
+       kubectl create secret generic launchpad-secrets \
+         --from-literal=ACCESS_CODE='' \
+         --from-literal=GITHUB_TOKEN='' \
+         --from-literal=GITHUB_OWNER='' \
+         --from-literal=DOCKERHUB_USERNAME='' \
+         --from-literal=DOCKERHUB_TOKEN=''
+
+6. **Tell ArgoCD to deploy every site automatically.** Edit
+   `bootstrap/sites-appset.yaml` (replace `YOUR_GITHUB_USER`), then on the server:
 
        kubectl apply -f sites-appset.yaml
 
-4. **Create the Launchpad server:** a small EC2 instance (t3.small), Ubuntu 24.04,
-   with its own Elastic IP. Security group: SSH (22) from your IP, HTTP (80) from anywhere.
-5. **Install Docker** on it:
+7. **ArgoCD:** create an Application named `launchpad`, path `launchpad`,
+   same repo and settings as for taskboard.
+8. Open `http://launchpad.54.194.110.48.nip.io` and enter your access code.
 
-       curl -fsSL https://get.docker.com | sudo sh
-       sudo usermod -aG docker ubuntu
-
-   Log out and back in.
-6. **Copy the `deploy/` folder** to the server (for example to `~/launchpad`),
-   then:
-
-       cd ~/launchpad
-       cp launchpad.env.example launchpad.env
-       chmod 600 launchpad.env
-       nano launchpad.env          # fill in every value
-       nano docker-compose.yml     # replace YOUR_DOCKERHUB_USER
-       docker compose up -d
-
-7. Open `http://<launchpad-server-ip>` and enter your access code.
-
-To update Launchpad after a new push to the repo:
-
-    cd ~/launchpad && docker compose pull && docker compose up -d
-
-If the hosting server's address changes, update `BASE_DOMAIN` in `launchpad.env`
-and restart (`docker compose up -d`).
+If the server's address changes, update `BASE_DOMAIN` and the host in
+`launchpad/app.yaml`.
 
 ## Run the tests
 
@@ -68,3 +53,6 @@ and restart (`docker compose up -d`).
 - A new site appears after ArgoCD's next check (up to about 3 minutes per step).
 - Deleting a site is not built in. To remove one: delete its folder under
   `sites/` in manifests-repo (ArgoCD removes it), then delete its GitHub repo.
+
+
+

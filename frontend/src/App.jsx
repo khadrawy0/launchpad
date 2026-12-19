@@ -40,7 +40,9 @@ export default function App() {
     if (!code) return;
     try { setSites(await api.sites(code)); } catch { /* shown on deploy */ }
   }, [code]);
-  useEffect(() => { loadSites(); }, [loadSites]);
+  // Load the list on first visit, after a deploy and when leaving the code field,
+  // never on each keystroke (wrong codes are counted and eventually locked out).
+  useEffect(() => { loadSites(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Follow the deployment until it is live or the pipeline fails.
   const steps = stepStates(status);
@@ -52,7 +54,7 @@ export default function App() {
     const timer = setInterval(tick, 5000);
     return () => clearInterval(timer);
   }, [deployment, finished, code]);
-  useEffect(() => { if (steps[2] === 'done') loadSites(); }, [steps[2], loadSites]); // eslint-disable-line
+  useEffect(() => { if (steps[2] === 'done') loadSites(); }, [steps[2]]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const nameOk = NAME_RULE.test(name);
 
@@ -85,7 +87,7 @@ export default function App() {
         <form className="card" onSubmit={submit}>
           <label>
             Access code
-            <input type="password" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" required />
+            <input type="password" value={code} onChange={(e) => setCode(e.target.value)} onBlur={loadSites} autoComplete="off" required />
           </label>
 
           <label>
@@ -109,7 +111,7 @@ export default function App() {
             Project zip
             <input type="file" accept=".zip,application/zip" onChange={(e) => setFile(e.target.files[0] || null)} required />
           </label>
-          <p className="hint">Node, Java (Maven), Laravel, a static site, or any project with its own Dockerfile. Up to 50 MB.</p>
+          <p className="hint">Node, Java (Maven), Laravel, a static site, a Dockerfile, or a docker-compose.yml with several services and a database. Up to 50 MB.</p>
 
           {error && <p className="error" role="alert">{error}</p>}
           <button className="primary" disabled={busy || !nameOk || !file || !code}>
@@ -131,7 +133,20 @@ export default function App() {
           ) : (
             <>
               <h2>Deploying {deployment.name}</h2>
-              <p className="hint">Detected: {deployment.type}</p>
+              <p className="hint">
+                Detected: {deployment.type}
+                {deployment.folder && ` (using the folder "${deployment.folder}/" from your zip)`}
+                {' '}
+                <a href={deployment.repo} target="_blank" rel="noreferrer">View on GitHub</a>
+              </p>
+              {deployment.services && (
+                <p className="hint">Services: {deployment.services.join(', ')}</p>
+              )}
+              {deployment.warnings?.length > 0 && (
+                <ul className="warnings" aria-label="Things to check">
+                  {deployment.warnings.map((w) => <li key={w}>{w}</li>)}
+                </ul>
+              )}
               <ol className="steps">
                 {steps.map((state, i) => (
                   <li key={i} className={state}>

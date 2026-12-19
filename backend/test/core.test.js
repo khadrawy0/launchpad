@@ -145,3 +145,41 @@ test('live check: Traefik placeholder pages do not count, real answers do', asyn
   assert.equal(await isSiteLive('http://x', reply(502, 'Bad Gateway')), false);
   assert.equal(await isSiteLive('http://x', async () => { throw new Error('ECONNREFUSED'); }), false);
 });
+
+import { prepareProject } from '../src/detect.js';
+const prepare = (obj) => prepareProject(readZip(makeZip(obj)));
+
+test('prepare: project at the top level is used as is', () => {
+  const r = prepare({ 'index.html': 'x', 'a.css': 'y' });
+  assert.equal(r.folder, '');
+  assert.equal(r.project.type, 'static');
+});
+
+test('prepare: finds a project inside the single sub-folder and drops the rest', () => {
+  const r = prepare({ 'notes.txt': 'x', 'site/index.html': 'x', 'site/css/a.css': 'y' });
+  assert.equal(r.folder, 'site');
+  assert.deepEqual(r.files.map((f) => f.path).sort(), ['css/a.css', 'index.html']);
+});
+
+test('prepare: works through two nested folders', () => {
+  const r = prepare({ 'outer/inner/index.html': 'x', 'outer/inner/a.css': 'y' });
+  assert.equal(r.folder, 'inner');
+  assert.equal(r.project.type, 'static');
+});
+
+test('prepare: several projects in one zip is an error that names them', () => {
+  assert.throws(() => prepare({ 'a/index.html': 'x', 'b/index.html': 'x' }), /several projects.*a, b/);
+});
+
+test('prepare: too deep is not found', () => {
+  assert.throws(() => prepare({ 'x/y/z/w/index.html': 'a', 'x/other.txt': 'b' }), UserError);
+});
+
+test('errors list what the zip contained and give hints', () => {
+  assert.throws(
+    () => prepare({ 'home.html': 'x', 'css/a.css': 'y' }),
+    (err) => /home\.html/.test(err.message) && /css\//.test(err.message) && /Rename your main page to index\.html/.test(err.message)
+  );
+  assert.throws(() => prepare({ 'app.py': 'x' }), /Python projects need their own Dockerfile/);
+  assert.throws(() => prepare({ 'index.php': 'x' }), /Plain PHP/);
+});

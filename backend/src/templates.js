@@ -24,3 +24,13 @@ export const manifestYaml = ({ name, port, dockerhubUsername, baseDomain, memory
 
 export const dockerignore = (extra = []) =>
   ['.git', '.github', 'Dockerfile', '.dockerignore', 'node_modules', ...extra].join('\n') + '\n';
+
+export const composeWorkflowYaml = ({ name, manifestsRepo, composeFile, buildServices, publicService, publicPort }) =>
+  render(load('ci-compose.yml'), {
+    SITE: name,
+    MANIFESTS_REPO: manifestsRepo,
+    COMPOSE_FILE: composeFile,
+    BUILD_SERVICES: buildServices.join(' '),
+    PUBLIC_SERVICE: publicService,
+    PUBLIC_PORT: publicPort,
+  });
